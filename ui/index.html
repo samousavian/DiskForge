@@ -1,0 +1,346 @@
+<!DOCTYPE html>
+<html lang="en" dir="ltr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>DiskForge — Ultra-Fast Disk Space Analyzer &amp; Manager</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div id="app">
+    <!-- Top Header & Scan Bar -->
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-icon">
+          <span class="q q1"></span><span class="q q2"></span>
+          <span class="q q3"></span><span class="q q4"></span>
+        </div>
+        <div class="brand-text">
+          <span class="brand-title">DiskForge</span>
+          <span id="admin-badge" class="badge badge-muted" title="Privilege level">Standard</span>
+        </div>
+      </div>
+
+      <div class="scan-controls">
+        <div class="path-input-wrap">
+          <input
+            id="scan-path-input"
+            type="text"
+            dir="auto"
+            spellcheck="false"
+            placeholder="Enter drive or folder path (e.g. C:\ or D:\پروژه‌ها)..."
+          />
+          <button id="btn-browse" class="btn btn-ghost" title="Browse folder">Browse…</button>
+        </div>
+        <button id="btn-scan" class="btn btn-primary">Scan Space</button>
+        <button id="btn-cancel" class="btn btn-danger hidden">Cancel</button>
+        <label class="toggle-inline" title="Read raw NTFS $MFT directly when elevated on root NTFS volumes (~1.5s full drive)">
+          <input id="chk-prefer-mft" type="checkbox" checked />
+          <span>Raw $MFT</span>
+        </label>
+      </div>
+
+      <div class="system-actions">
+        <button id="btn-elevate" class="btn btn-amber hidden" title="Restart with Administrator privileges for Raw $MFT speed and System Volume Information access">
+          ⚡ Relaunch as Admin
+        </button>
+        <label class="toggle-inline" title="Add 'Analyze Disk Space with DiskForge' to Windows Explorer right-click menu">
+          <input id="chk-ctx-menu" type="checkbox" />
+          <span>Explorer Menu</span>
+        </label>
+      </div>
+    </header>
+
+    <!-- Volume Cards Strip -->
+    <section id="volumes-strip" class="volumes-strip"></section>
+
+    <!-- Active Scan Progress Banner -->
+    <section id="scan-progress-bar" class="scan-progress hidden">
+      <div class="progress-track"><div class="progress-pulse"></div></div>
+      <div class="progress-stats">
+        <span id="prog-engine" class="badge badge-cyan">Scanning…</span>
+        <span id="prog-counts">0 files · 0 dirs</span>
+        <span id="prog-elapsed">0.0s</span>
+        <span id="prog-phase" class="prog-phase"></span>
+      </div>
+    </section>
+
+    <!-- Navigation Tabs & Filter Bar -->
+    <nav class="subbar">
+      <div class="tabs">
+        <button class="tab active" data-tab="explorer">Tree &amp; Treemap</button>
+        <button class="tab" data-tab="bloat">Smart Cleanup &amp; Bloat</button>
+        <button class="tab" data-tab="cold">Extensions &amp; Cold Data</button>
+        <button class="tab" data-tab="duplicates">Duplicates (BLAKE3)</button>
+        <button class="tab" data-tab="snapshots">Snapshots &amp; Growth Diff</button>
+      </div>
+
+      <div id="explorer-filters" class="filters">
+        <input
+          id="search-input"
+          type="search"
+          dir="auto"
+          placeholder="Filter files &amp; Persian/English names…"
+        />
+        <select id="min-size-select" title="Minimum item size filter">
+          <option value="0">All Sizes</option>
+          <option value="1048576">&ge; 1 MB</option>
+          <option value="10485760">&ge; 10 MB</option>
+          <option value="104857600">&ge; 100 MB</option>
+          <option value="1073741824">&ge; 1 GB</option>
+        </select>
+        <select id="layout-mode-select" title="Explorer layout">
+          <option value="split">Split: Tree + Treemap</option>
+          <option value="tree">Tree Only</option>
+          <option value="treemap">Treemap Only</option>
+        </select>
+        <label class="toggle-inline">
+          <input id="chk-show-hidden" type="checkbox" checked />
+          <span>Hidden/System</span>
+        </label>
+        <label class="toggle-inline">
+          <input id="chk-show-files" type="checkbox" checked />
+          <span>Files</span>
+        </label>
+        <button id="btn-collapse-all" class="btn btn-xs btn-ghost" title="Collapse tree to root">Collapse</button>
+      </div>
+    </nav>
+
+    <!-- Main Workspace Area -->
+    <main class="workspace">
+      <!-- TAB 1: Virtualized Tree + Interactive Cushion Treemap -->
+      <section id="view-explorer" class="tab-view active split-mode">
+        <!-- Virtualized Tree Pane -->
+        <div id="tree-pane" class="tree-pane">
+          <div class="tree-header">
+            <div class="col-check"></div>
+            <div class="col-name sortable" data-sort="name">Name (Hidden &amp; Visible)</div>
+            <div class="col-bar">% of Parent</div>
+            <div class="col-alloc sortable active-sort" data-sort="allocated">Size on Disk ▼</div>
+            <div class="col-logic sortable" data-sort="logical">Logical Size</div>
+            <div class="col-files sortable" data-sort="files">Items</div>
+            <div class="col-mtime sortable" data-sort="modified">Modified</div>
+            <div class="col-actions">Quick Actions</div>
+          </div>
+
+          <div id="tree-viewport" class="tree-viewport" tabindex="0">
+            <div id="tree-spacer" class="tree-spacer"></div>
+            <div id="tree-rows" class="tree-rows"></div>
+            <div id="tree-empty" class="empty-state">
+              <h3>Select a Drive Above or Click “Scan Space”</h3>
+              <p>Scans entire drives or folders in seconds — including hidden, system, cloud, and Persian-named directories.</p>
+            </div>
+          </div>
+        </div>
+
+        <!-- Cushion Treemap Pane -->
+        <div id="treemap-pane" class="treemap-pane">
+          <div class="treemap-bar">
+            <div id="treemap-breadcrumbs" class="breadcrumbs"></div>
+            <button id="btn-treemap-up" class="btn btn-xs btn-ghost" title="Zoom out one folder level">⬆ Up</button>
+          </div>
+          <div id="treemap-canvas-wrap" class="treemap-canvas-wrap">
+            <canvas id="treemap-canvas"></canvas>
+            <div id="treemap-tooltip" class="treemap-tooltip hidden"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 2: Smart Cleanup & Dev/System Bloat -->
+      <section id="view-bloat" class="tab-view hidden">
+        <div class="panel-toolbar">
+          <div>
+            <h2>Smart Cleanup: Reclaimable Dev &amp; System Bloat</h2>
+            <p class="muted">Detects <code>node_modules</code>, Rust <code>target/</code>, Python <code>.venv</code>, AI model caches, Temp folders, Recycle Bin, and bloated WSL2/Docker <code>.vhdx</code> virtual disks.</p>
+          </div>
+          <div class="toolbar-right">
+            <button id="btn-refresh-bloat" class="btn btn-ghost">Refresh Analysis</button>
+            <button id="btn-stage-all-bloat" class="btn btn-primary">Add Selected to Basket</button>
+          </div>
+        </div>
+        <div class="table-scroll">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th style="width:36px"><input id="chk-bloat-all" type="checkbox" /></th>
+                <th>Category</th>
+                <th>Folder / File</th>
+                <th>Size on Disk</th>
+                <th>Files</th>
+                <th>Age</th>
+                <th>Recommendation</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody id="bloat-tbody"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- TAB 3: Extensions & Cold Data -->
+      <section id="view-cold" class="tab-view hidden">
+        <div class="two-col-grid">
+          <div class="card-panel">
+            <div class="panel-head">
+              <h3>Space by File Extension</h3>
+              <span class="muted">Click any extension to filter the Tree</span>
+            </div>
+            <div class="table-scroll">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Extension</th>
+                    <th>Share</th>
+                    <th>Size on Disk</th>
+                    <th>Files</th>
+                  </tr>
+                </thead>
+                <tbody id="ext-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="card-panel">
+            <div class="panel-head">
+              <h3>Cold Data Finder (Archivable Large Old Files)</h3>
+              <div class="inline-controls">
+                <label>Min MB <input id="cold-min-mb" type="number" value="100" min="1" style="width:72px" /></label>
+                <label>Days Old <input id="cold-min-days" type="number" value="90" min="0" style="width:68px" /></label>
+                <button id="btn-run-cold" class="btn btn-xs btn-primary">Apply</button>
+              </div>
+            </div>
+            <div class="table-scroll">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>File &amp; Location</th>
+                    <th>Size on Disk</th>
+                    <th>Untouched</th>
+                    <th>Actions</th>
+                  </tr>
+                </thead>
+                <tbody id="cold-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 4: BLAKE3 Duplicate Finder -->
+      <section id="view-duplicates" class="tab-view hidden">
+        <div class="panel-toolbar">
+          <div>
+            <h2>Ultra-Fast Duplicate Finder (3-Stage BLAKE3 + Hard-Link Deduplication)</h2>
+            <p class="muted">Filters by Arena RAM size first, then 8 KB head/tail pre-hash, then parallel BLAKE3. Delete duplicates or replace them with zero-space NTFS Hard Links.</p>
+          </div>
+          <div class="inline-controls">
+            <label>Min File Size (MB) <input id="dup-min-mb" type="number" value="5" min="1" style="width:76px" /></label>
+            <button id="btn-run-dups" class="btn btn-primary">Scan Duplicates</button>
+            <button id="btn-stage-extra-dups" class="btn btn-amber hidden">Stage All Extra Copies</button>
+          </div>
+        </div>
+        <div id="dups-summary" class="summary-strip hidden"></div>
+        <div id="dups-container" class="dups-container"></div>
+      </section>
+
+      <!-- TAB 5: Disk Snapshots & Growth Diff -->
+      <section id="view-snapshots" class="tab-view hidden">
+        <div class="panel-toolbar">
+          <div>
+            <h2>Disk Snapshots &amp; Space Growth Diff</h2>
+            <p class="muted">Save a lightweight compressed snapshot of any scan and compare later to pinpoint exactly which folders grew or shrank.</p>
+          </div>
+          <div class="inline-controls">
+            <input id="snap-label-input" type="text" dir="auto" placeholder="Optional snapshot label…" style="width:200px" />
+            <button id="btn-save-snapshot" class="btn btn-primary">📸 Save Current Snapshot</button>
+          </div>
+        </div>
+        <div class="two-col-grid snapshots-grid">
+          <div class="card-panel">
+            <div class="panel-head"><h3>Saved Snapshots</h3></div>
+            <div class="table-scroll">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Snapshot</th>
+                    <th>Saved</th>
+                    <th>File Size</th>
+                    <th>Actions</th>
+                  </tr>
+                </thead>
+                <tbody id="snapshots-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+          <div class="card-panel">
+            <div class="panel-head">
+              <h3>Folder Growth Diff Report</h3>
+              <span id="diff-headline" class="badge badge-muted">Select a snapshot to compare</span>
+            </div>
+            <div id="diff-results" class="table-scroll"></div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- Bottom Staging Basket Bar -->
+    <aside id="staging-bar" class="staging-bar hidden">
+      <div class="staging-info">
+        <span class="basket-pill" id="basket-count">0 items staged</span>
+        <span>Reclaimable Space: <strong id="basket-bytes">0 B</strong></span>
+        <button id="btn-view-basket" class="btn btn-xs btn-ghost">Review List</button>
+        <button id="btn-clear-basket" class="btn btn-xs btn-ghost">Clear</button>
+      </div>
+      <div class="staging-actions">
+        <button id="btn-batch-recycle" class="btn btn-amber">🗑 Recycle Staged</button>
+        <button id="btn-batch-move" class="btn btn-ghost">📁 Move To…</button>
+        <button id="btn-batch-movelink" class="btn btn-cyan" title="Move folders to another drive (e.g. D:) and leave transparent NTFS Directory Junctions behind">🔗 Move &amp; Link (Junction)…</button>
+        <button id="btn-batch-permdelete" class="btn btn-danger">✕ Permanent Delete…</button>
+      </div>
+    </aside>
+
+    <!-- Footer Status Bar -->
+    <footer class="statusbar">
+      <div id="status-root" class="status-item">Ready</div>
+      <div id="status-totals" class="status-item"></div>
+      <div id="status-engine" class="status-item"></div>
+      <div id="status-live" class="status-item live-dot hidden" title="Real-time ReadDirectoryChangesW watcher active">● Live Watcher Active</div>
+    </footer>
+
+    <!-- Right-Click Context Menu -->
+    <div id="context-menu" class="context-menu hidden">
+      <button data-cmd="stage">＋ Toggle in Staging Basket</button>
+      <button data-cmd="explorer">📂 Reveal in Windows Explorer</button>
+      <button data-cmd="terminal">⌨ Open Terminal Here</button>
+      <hr />
+      <button data-cmd="move">📁 Move To Folder…</button>
+      <button data-cmd="movelink" id="ctx-movelink">🔗 Move &amp; Link (NTFS Junction)…</button>
+      <button data-cmd="rename">✏ Rename…</button>
+      <button data-cmd="compact-vhdx" id="ctx-compact-vhdx" class="hidden">🗜 Compact WSL2/Docker VHDX…</button>
+      <hr />
+      <button data-cmd="locks">🔒 Inspect Locking Processes</button>
+      <button data-cmd="inspect">ℹ Properties &amp; NTFS Streams (ADS)</button>
+      <hr />
+      <button data-cmd="recycle" class="text-amber">🗑 Send to Recycle Bin</button>
+      <button data-cmd="permdelete" class="text-danger">✕ Permanent Delete…</button>
+    </div>
+
+    <!-- Reusable Modal Overlay -->
+    <div id="modal-backdrop" class="modal-backdrop hidden">
+      <div class="modal-box">
+        <div class="modal-header">
+          <h3 id="modal-title">Details</h3>
+          <button id="modal-close" class="btn btn-xs btn-ghost">✕</button>
+        </div>
+        <div id="modal-body" class="modal-body"></div>
+        <div id="modal-footer" class="modal-footer"></div>
+      </div>
+    </div>
+
+    <!-- Toast Notifications -->
+    <div id="toast-container" class="toast-container"></div>
+  </div>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>
